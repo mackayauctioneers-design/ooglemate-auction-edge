@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { isRetiredSource } from "./vpsHeartbeats";
 import { CheckCircle2, AlertTriangle, XCircle, Clock, Wifi, WifiOff } from "lucide-react";
 
 interface SourceHealth {
@@ -67,8 +68,8 @@ export function IngestionSourceHealthGrid() {
 
   if (loading) return null;
 
-  const enabled = sources.filter((s) => s.enabled);
-  const disabled = sources.filter((s) => !s.enabled);
+  const enabled = sources.filter((s) => !isRetiredSource(s));
+  const disabled = sources.filter((s) => isRetiredSource(s));
   const healthyCount = enabled.filter((s) => s.health_status === "healthy").length;
   const alertCount = enabled.filter((s) => ["stale", "erroring"].includes(s.health_status)).length;
 
@@ -86,7 +87,7 @@ export function IngestionSourceHealthGrid() {
           </Badge>
         )}
         <span className="text-xs text-muted-foreground ml-auto">
-          {disabled.length} disabled
+          {disabled.length} retired
         </span>
       </div>
 
@@ -142,13 +143,17 @@ export function IngestionSourceHealthGrid() {
 
       {/* Disabled sources (collapsed) */}
       {disabled.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-2">
-          {disabled.map((s) => (
-            <Badge key={s.source_key} variant="secondary" className="text-xs opacity-60">
-              {s.display_name} (disabled)
-            </Badge>
-          ))}
-        </div>
+        <details className="rounded-lg border bg-muted/30 p-3 text-muted-foreground">
+          <summary className="cursor-pointer text-sm font-medium">Retired Lovable jobs (not live feeds) · {disabled.length}</summary>
+          <div className="mt-2 grid grid-cols-1 gap-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            {disabled.map((s) => (
+              <div key={s.source_key} className="flex justify-between gap-2 rounded border px-2 py-1 opacity-70">
+                <span>{s.display_name}</span>
+                <span>{s.last_run_at ? `retired · last ran ${new Date(s.last_run_at).toLocaleDateString("en-AU")}` : "never ran"}</span>
+              </div>
+            ))}
+          </div>
+        </details>
       )}
     </div>
   );

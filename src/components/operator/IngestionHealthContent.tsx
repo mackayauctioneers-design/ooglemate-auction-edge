@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { RefreshCw, CheckCircle2, AlertTriangle, Clock, XCircle, MapPin, Gavel } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IngestionSourceHealthGrid } from "./IngestionSourceHealthGrid";
+import { VpsFeedHeartbeats } from "./VpsFeedHeartbeats";
 
 interface TrapStat {
   region_id: string;
@@ -241,6 +242,8 @@ export function IngestionHealthContent() {
           Refresh
         </Button>
       </div>
+
+      <VpsFeedHeartbeats />
 
       {loading && !health ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

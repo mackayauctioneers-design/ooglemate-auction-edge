@@ -2,7 +2,7 @@ import { directDeskData, isGateway, loadLiveCatches, type DeskData } from './des
 import { blankStaleAnchor, expiryReason, formatAuctionEnd } from '../../../supabase/functions/_shared/deskFreshness';
 import { WbmStrip } from '@/components/trading-desk/WbmStrip';
 import { CaughtTab } from '@/components/trading-desk/CaughtTab';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { OperatorLayout } from '@/components/layout/OperatorLayout';
 import { DealerLayout } from '@/components/layout/DealerLayout';
 import { supabase } from '@/integrations/supabase/client';
@@ -20,7 +20,7 @@ import { MarketTicker, DeskCharts, DeskValuation } from '@/components/trading-de
 import { counterTrend, decisionTier, latestScanTime, returnedFloorGap, sourceName, sydneyFoundTime } from '@/components/trading-desk/deskPresentation';
 import { CaroogleAIFindsDrawer } from '@/components/trading-desk/CaroogleAIFindsDrawer';
 import { HuntForThisDialog } from '@/components/trading-desk/HuntForThisDialog';
-import { isFinderRow, mergeCatches, type LiveCatch } from '@/components/trading-desk/finderMerge';
+import { isFinderRow, mergeCatches, type CatchCall, type LiveCatch } from '@/components/trading-desk/finderMerge';
 import { DealerSoulDealsStrip } from '@/components/dealersoul/DealerSoulLive';
 
 import { toast } from 'sonner';
@@ -74,7 +74,18 @@ interface OperatorOpportunity {
   floor_gap_pct?: number | null;
   last_scan_at?: string | null;
   origin?: 'finder';
+  catch_floor?: number | null; catch_floor_basis?: string | null; catch_comp_count?: number | null;
+  catch_confidence?: string | null; catch_check_this?: boolean | null; catch_state?: string | null;
+  catch_seller_type?: string | null; catch_alert_line?: string | null; catch_alerted_to?: string | null;
+  catch_alerted_at?: string | null; catch_finder?: string | null; catch_received_at?: string | null;
+  catch_is_auction?: boolean; catch_call?: CatchCall;
 }
+
+const sydClock = (iso: string | null | undefined) => {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return null;
+  return new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+};
+const callBadgeClass = (d: string) => d === 'BUY' ? 'border-desk-positive/30 bg-desk-positive/10 text-desk-positive' : d === 'WATCH' ? 'border-desk-caution/30 bg-desk-caution/10 text-desk-caution' : 'border-border bg-muted text-muted-foreground';
 
 const laneColors: Record<string, string> = {
   sales_truth: 'bg-blue-500/15 text-blue-700 border border-blue-500/30',
@@ -238,7 +249,6 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
   const [accounts, setAccounts] = useState<{ id: string; display_name: string }[]>([]);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [altExpandedRows, setAltExpandedRows] = useState<Set<string>>(new Set());
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [nowTick, setNowTick] = useState<number>(Date.now());
 
   // Tick every 30s so "last updated" + "next scan" labels stay fresh.
@@ -312,7 +322,6 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
         .filter((o) => o.is_starred === true || !expiryReason(o, undefined, now))
         .map((o) => blankStaleAnchor(o, now)) as OperatorOpportunity[]);
       setAccounts(accts);
-      setLastUpdated(new Date());
       // Live finder catches: operator mode only; via the gateway only for the owner (caught_list is owner-only). Failures stay silent.
       const owner = viaGateway ? Boolean((listed as { owner?: boolean }).owner) : true;
       if (!isDealerMode && owner) void loadLiveCatches(gw).then(setCatches);
@@ -326,6 +335,14 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
   }, [filterAccount, deskData, isDealerMode]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  const newestData = useMemo(() => {
+    let best = 0;
+    const take = (iso?: string | null) => { const t = iso ? Date.parse(iso) : NaN; if (Number.isFinite(t) && t > best) best = t; };
+    for (const o of opportunities) take(o.last_scan_at ?? o.created_at);
+    for (const c of catches) { take(c.found_at); take(c.received_at); }
+    return best ? new Date(best) : null;
+  }, [opportunities, catches]);
 
   const runScoring = async () => {
     setScoring(true);
@@ -727,13 +744,12 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Clock className="h-3.5 w-3.5" />
               <span>
-                Updated{' '}
+                Newest data{' '}
                 <span className="text-foreground font-medium">
-                  {lastUpdated ? formatDistanceToNow(lastUpdated, { addSuffix: true }) : '—'}
+                  {newestData ? formatDistanceToNow(newestData, { addSuffix: true }) : '—'}
                 </span>
               </span>
-              <span className="opacity-50">·</span>
-              <span>Sydney time</span>
+              {newestData && <><span className="opacity-50">·</span><span>{sydClock(newestData.toISOString())} Sydney</span></>}
             </div>
             <div className="flex items-center gap-2">
               <Button
@@ -1043,16 +1059,29 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                             </TableCell>
                             {/* Tier */}
                             <TableCell className="px-2">
-                              {decisionTier(opp.tier) ? <Badge variant="outline" className={`rounded-sm px-1.5 py-0.5 text-[10px] ${decisionTier(opp.tier) === 'BUY' ? 'border-desk-positive/30 bg-desk-positive/10 text-desk-positive' : decisionTier(opp.tier) === 'WATCH' ? 'border-desk-caution/30 bg-desk-caution/10 text-desk-caution' : 'border-border bg-muted text-muted-foreground'}`}>{decisionTier(opp.tier)}</Badge> : null}
+                              {!readOnly && decisionTier(opp.tier) ? <Badge variant="outline" className={`rounded-sm px-1.5 py-0.5 text-[10px] ${callBadgeClass(decisionTier(opp.tier)!)}`}>{decisionTier(opp.tier)}</Badge> : null}
+                              {readOnly && (() => { const call = opp.catch_call; const d = call?.flag && call.decision === 'BUY' ? 'WATCH' : call?.decision; return (
+                                <span className="mb-1 flex flex-wrap items-center gap-1" title={call?.reason ?? ''}>
+                                  {d ? <Badge variant="outline" className={`rounded-sm px-1.5 py-0.5 text-[10px] ${callBadgeClass(d)}`}>{d}</Badge> : null}
+                                  {call?.flag ? <span className="rounded-sm bg-muted px-1 text-[9px] text-muted-foreground">{call.flag === 'no_floor' ? 'no floor' : 'bid, not price'}</span> : null}
+                                </span>); })()}
                               {readOnly ? <Badge variant="outline" className="rounded-sm px-1.5 py-0.5 text-[10px] border-desk-information/30 bg-desk-information/10 text-desk-information">Caught</Badge> : <span className="mt-1 block text-[9px] text-muted-foreground">{opp.tier.replace(/_/g, ' ')}</span>}
                             </TableCell>
                             {/* Vehicle */}
                             <TableCell className="px-2">
                               <p className="min-w-[130px] font-medium text-foreground text-sm">{opp.make} {opp.model}</p>
                               <p className="text-[11px] text-muted-foreground">{opp.variant}</p>
+                              {readOnly && (
+                                <div className="mt-1 max-w-[260px] space-y-0.5 text-[10px] leading-snug text-muted-foreground">
+                                  <p>Evidence: {opp.catch_comp_count ?? 0} comps · {opp.catch_floor_basis ?? 'no basis'} · {opp.catch_confidence ?? 'unknown'} confidence{opp.catch_check_this ? ' · check this' : ''}</p>
+                                  <p>{opp.km != null ? `${Number(opp.km).toLocaleString()} km` : '— km'} · {opp.catch_state || '—'}</p>
+                                  <p>{opp.catch_alerted_to ? `Alerted to ${opp.catch_alerted_to}${opp.catch_alerted_at ? ` ${sydClock(opp.catch_alerted_at)}` : ''}` : 'Not alerted'}{opp.catch_finder ? ` · ${opp.catch_finder}` : ''}</p>
+                                  <p className="italic">Gap is before freight, prep and fees{opp.catch_state ? ` · car is in ${opp.catch_state}` : ''}</p>
+                                </div>
+                              )}
                             </TableCell>
                             {/* Ask */}
-                            <TableCell className="text-right font-mono text-sm px-2">{fmt(opp.asking_price)}</TableCell>
+                            <TableCell className="text-right font-mono text-sm px-2">{readOnly && opp.catch_is_auction ? <span><span className="mr-1 text-[10px] text-muted-foreground">Bid</span>{fmt(opp.asking_price)}</span> : fmt(opp.asking_price)}</TableCell>
                             {/* Best Fit — primary dealer block */}
                             <TableCell className="px-2">
                               <div className="space-y-1">
@@ -1104,7 +1133,14 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                               </span>
                             </TableCell>
                             {/* Retail Median */}
-                            <TableCell className="text-right px-2 font-mono text-xs"><span>{fmt(returnedFloorGap(opp).dollars)}</span>{returnedFloorGap(opp).percent != null ? <span className="mt-1 block text-muted-foreground">{returnedFloorGap(opp).percent}%</span> : null}</TableCell>
+                            {readOnly ? (
+                              <TableCell className="text-right px-2 font-mono text-xs">
+                                {opp.catch_call?.flag === 'no_floor' ? <><span>—</span><span className="mt-1 block text-[10px] text-muted-foreground">no floor</span></> : <>
+                                  <span>{fmt(returnedFloorGap(opp).dollars)}</span>{opp.catch_call?.flag === 'bid_not_price' ? <span className="ml-1 text-[10px] text-muted-foreground">vs bid</span> : null}
+                                  {opp.catch_floor != null ? <span className="mt-1 block text-[10px] text-muted-foreground">Floor {fmt(opp.catch_floor)}</span> : null}
+                                </>}
+                              </TableCell>
+                            ) : <TableCell className="text-right px-2 font-mono text-xs"><span>{fmt(returnedFloorGap(opp).dollars)}</span>{returnedFloorGap(opp).percent != null ? <span className="mt-1 block text-muted-foreground">{returnedFloorGap(opp).percent}%</span> : null}</TableCell>}
                             <TableCell className="text-right px-2">
                               {opp.retail_median ? (
                                 <div>
@@ -1135,6 +1171,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                                   house={opp.auction_house}
                                   targetPrice={opp.auction_target_price}
                                 />
+                                {readOnly && opp.catch_is_auction && !opp.auction_datetime && <span className="text-[10px] text-muted-foreground">No end time</span>}
                                 {opp.auction_datetime && !readOnly && (
                                   opp.reminder_at ? (
                                     <button

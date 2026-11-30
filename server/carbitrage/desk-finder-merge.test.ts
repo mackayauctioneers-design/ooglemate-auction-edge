@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { catchToDeskRow, mergeCatches, normaliseAdUrl, pageLiveCatches, type LiveCatch } from "../../src/components/trading-desk/finderMerge.ts";
+import { catchCall, catchToDeskRow, mergeCatches, normaliseAdUrl, pageLiveCatches, type LiveCatch } from "../../src/components/trading-desk/finderMerge.ts";
 
 const now = Date.parse("2026-11-30T10:00:00Z");
 const day = 86_400_000;
@@ -41,5 +41,23 @@ describe("finder catches on the Trading Desk", () => {
     let n = 0;
     await pageLiveCatches(async () => { n++; return { rows: Array.from({ length: 50 }, (_, i) => c(`${i}`, null, 1)) }; }, now);
     assert.equal(n, 20);
+  });
+});
+
+describe("catchCall", () => {
+  const k = (extra: Partial<LiveCatch>) => c("k", "https://x.com/k", 1, { comp_count: 10, engine_confidence: "high", check_this: false, floor_basis: "exact_year", ...extra });
+  it("$9 Grays bid -> PASS, bid not price", () => assert.deepEqual([catchCall(k({ source: "grays", ask: 9, floor: 11190 })).decision, catchCall(k({ source: "grays", ask: 9, floor: 11190 })).flag], ["PASS", "bid_not_price"]));
+  it("Slattery cheap bid -> WATCH, never BUY", () => { const r = catchCall(k({ source: "slattery", ask: 19200, floor: 28990, comp_count: 256 })); assert.equal(r.decision, "WATCH"); assert.equal(r.flag, "bid_not_price"); });
+  it("memo23 dealer without floor -> no_floor", () => { const r = catchCall(k({ source: "memo23", seller_type: "dealer", floor: null, floor_basis: "no_floor", ask: 20000 })); assert.equal(r.decision, null); assert.equal(r.flag, "no_floor"); });
+  it("Carsales dealer solid evidence -> BUY", () => assert.equal(catchCall(k({ source: "carsales", seller_type: "dealer", ask: 20888, floor: 25000 })).decision, "BUY"));
+  it("same with check_this -> WATCH", () => assert.equal(catchCall(k({ source: "carsales", seller_type: "dealer", ask: 20888, floor: 25000, check_this: true })).decision, "WATCH"));
+  it("Pickles Ranger small gap -> PASS", () => assert.equal(catchCall(k({ source: "pickles", ask: 23651, floor: 24950 })).decision, "PASS"));
+  it("retail under $10k -> PASS", () => assert.equal(catchCall(k({ source: "carsales", seller_type: "private", ask: 9500, floor: 15000 })).decision, "PASS"));
+  it("floor 90k ask 86k -> PASS (needs $7.2k)", () => assert.equal(catchCall(k({ source: "carsales", seller_type: "dealer", ask: 86000, floor: 90000 })).decision, "PASS"));
+  it("missing ask -> No price", () => { const r = catchCall(k({ source: "carsales", seller_type: "dealer", ask: null, floor: 25000 })); assert.equal(r.decision, null); assert.equal(r.reason, "No price"); });
+  it("desk row carries floor, comps, state and alert", () => {
+    const r = catchToDeskRow(k({ floor: 25000, state: "VIC", alerted_to: "mackay" }));
+    assert.equal(r.catch_floor, 25000); assert.equal(r.catch_comp_count, 10); assert.equal(r.catch_state, "VIC"); assert.equal(r.catch_alerted_to, "mackay");
+    assert.equal(r.tier, "CAUGHT"); assert.equal(r.best_expected_margin, null);
   });
 });

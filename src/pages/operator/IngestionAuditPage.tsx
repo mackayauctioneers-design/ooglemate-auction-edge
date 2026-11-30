@@ -8,6 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle, CheckCircle, Clock, Database, Zap, RefreshCw, Activity } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { format, formatDistanceToNow } from "date-fns";
+import { VpsFeedHeartbeats } from "@/components/operator/VpsFeedHeartbeats";
+import { isRetiredCron, isVpsCron } from "@/components/operator/vpsHeartbeats";
 
 interface SourceRow {
   source: string;
@@ -238,10 +240,12 @@ export default function IngestionAuditPage() {
   };
 
   // Categorize heartbeats for readability
-  const ingestionHeartbeats = heartbeats.filter(h =>
+  const retiredHeartbeats = heartbeats.filter(h => isRetiredCron(h.cron_name));
+  const liveOld = heartbeats.filter(h => !isVpsCron(h.cron_name) && !isRetiredCron(h.cron_name));
+  const ingestionHeartbeats = liveOld.filter(h =>
     /carsales|autotrader|gumtree|pickles|toyota|manheim|slattery|fb-marketplace|ultimate-car|f3-crawl|auto-auctions|caroogle/.test(h.cron_name)
   );
-  const otherHeartbeats = heartbeats.filter(h =>
+  const otherHeartbeats = liveOld.filter(h =>
     !/carsales|autotrader|gumtree|pickles|toyota|manheim|slattery|fb-marketplace|ultimate-car|f3-crawl|auto-auctions|caroogle/.test(h.cron_name)
   );
 
@@ -258,6 +262,8 @@ export default function IngestionAuditPage() {
             Refresh
           </Button>
         </div>
+
+        <VpsFeedHeartbeats />
 
         {/* ── SUMMARY CARDS ── */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -327,6 +333,7 @@ export default function IngestionAuditPage() {
           <CardHeader>
             <CardTitle className="text-lg">Source Breakdown</CardTitle>
             <CardDescription>Per-source listing counts and freshness</CardDescription>
+            <p className="text-xs text-muted-foreground">Site database tables only - the VPS feeds above are the live source</p>
           </CardHeader>
           <CardContent>
             {loading ? (
@@ -410,6 +417,24 @@ export default function IngestionAuditPage() {
               </Table>
             </CardContent>
           </Card>
+        )}
+
+        {retiredHeartbeats.length > 0 && (
+          <details className="rounded-lg border bg-muted/30 p-4 text-muted-foreground">
+            <summary className="cursor-pointer text-sm font-medium">Retired Lovable jobs (not live feeds) · {retiredHeartbeats.length}</summary>
+            <Table className="mt-2">
+              <TableHeader><TableRow><TableHead>Job</TableHead><TableHead>Status</TableHead><TableHead>Last Beat</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {retiredHeartbeats.map(hb => (
+                  <TableRow key={hb.cron_name}>
+                    <TableCell className="font-mono text-xs">{hb.cron_name}</TableCell>
+                    <TableCell><Badge variant="secondary">Retired</Badge></TableCell>
+                    <TableCell className="text-xs">{hb.last_seen_at ? `last ran ${format(new Date(hb.last_seen_at), "d MMM yyyy")}` : "never ran"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </details>
         )}
 
         {/* ── FIRECRAWL CREDIT USAGE ── */}

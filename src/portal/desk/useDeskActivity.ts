@@ -55,7 +55,9 @@ export function useDeskActivity() {
             rows = mergeActivity(rows, incoming);
             const latest = incoming.reduce((value, row) => Date.parse(row.time) > Date.parse(value) ? row.time : value, cursor);
             cursor = latest;
-            setActivity({ loading: false, data: rows, example: false }); setUpdatedAt(Date.now());
+            setActivity({ loading: false, data: rows, example: false });
+            const newest = rows.reduce((t, row) => Math.max(t, Number.isFinite(Date.parse(row.time)) ? Date.parse(row.time) : 0), 0);
+            setUpdatedAt(newest || null);
           }).catch(() => { if (valid()) failActivity(); }),
         ]);
       } catch { if (valid()) { setSummary(failed(examples.summary)); failActivity(); } }

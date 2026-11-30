@@ -1,7 +1,7 @@
 import { ArrowUpRight } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
-import { useListingStats } from '@/hooks/useListingStats';
+import { listingDataTime, useListingStats } from '@/hooks/useListingStats';
 import { OogleVal } from '@/portal/desk/OogleVal';
 import { safeAdUrl } from '@/portal/desk/data';
 import { findsByDay, findsBySource, marketTickerFigures, type DeskFind } from './deskPresentation';
@@ -9,7 +9,7 @@ import { findsByDay, findsBySource, marketTickerFigures, type DeskFind } from '.
 export function MarketTicker({ now }: { now: number }) {
   const { data, isError } = useListingStats();
   const figures = data ? marketTickerFigures(data) : [];
-  const minutes = data ? Math.max(0, Math.floor((now - Date.parse(data.last_updated)) / 60000)) : null;
+  const minutes = data ? Math.max(0, Math.floor((now - Date.parse(listingDataTime(data))) / 60000)) : null;
   return <section aria-label="Live market ticker" className="flex min-h-10 min-w-0 items-center gap-5 border-y border-border bg-muted/40 px-3 py-2 text-xs">
     <span className="flex shrink-0 items-center gap-2 font-semibold"><span className={`h-2 w-2 rounded-full ${data ? 'bg-desk-positive animate-pulse motion-reduce:animate-none' : 'bg-muted-foreground'}`} />{data ? 'Live' : 'Market'}</span>
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-2">{figures.map(({label, value}) => <span key={label} className="flex items-center gap-2 text-muted-foreground"><strong className="font-mono font-semibold tabular-nums text-foreground">{value.toLocaleString('en-AU')}</strong>{label}</span>)}{!data ? <span className="text-muted-foreground">{isError ? 'Live figures temporarily unavailable' : 'Connecting to the market…'}</span> : null}</div>

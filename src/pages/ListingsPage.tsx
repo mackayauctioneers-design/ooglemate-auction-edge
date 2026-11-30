@@ -5,7 +5,7 @@ import { ArrowUpRight, Check, Gavel, Store, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import carbitrageLogo from "@/assets/carbitrage-logo.jpg";
-import { useListingStats } from "@/hooks/useListingStats";
+import { listingDataTime, useListingStats } from "@/hooks/useListingStats";
 
 const number = new Intl.NumberFormat("en-AU");
 const states = ["VIC", "NSW", "WA", "QLD", "SA", "TAS", "ACT", "NT"];
@@ -52,7 +52,7 @@ export default function ListingsPage() {
   const sourceMax = Math.max(1, ...sources.map((row) => row[1]));
   const makes = [...(data?.top_makes ?? [])].sort((a, b) => b.count - a.count).slice(0, 20);
   const makeMax = Math.max(1, ...makes.map((row) => row.count));
-  const updated = data ? new Date(data.last_updated) : null;
+  const updated = data ? new Date(listingDataTime(data)) : null;
 
   return (
     <div className="dark live-market min-h-screen bg-background text-foreground">

@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { Loader2, Link2, CheckCircle, XCircle, Clock, AlertTriangle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
-const SOURCES = ["Autograb", "Carsales", "Slattery", "Dealer Website", "Facebook", "Other"] as const;
+const SOURCES = ["Carsales", "Slattery", "Dealer Website", "Facebook", "Other"] as const;
 
 interface IntakeRow {
   id: string;
@@ -167,7 +167,7 @@ export default function ManualIntakePage() {
                   <Label htmlFor="notes">Notes (optional)</Label>
                   <Textarea
                     id="notes"
-                    placeholder="e.g., Found on Autograb, looks like a strong Prado candidate"
+                    placeholder="e.g., Found on Carsales, looks like a strong Prado candidate"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     rows={2}

@@ -10,6 +10,7 @@ export const listingStatsSchema = z.object({
   auction_lots_open: count,
   added_last_24h: count,
   last_updated: z.string().datetime({ offset: true }),
+  retail_pool_built_at: z.string().datetime({ offset: true }).nullable().optional(),
   by_source: z.object({
     carsales: optionalCount, autotrader: optionalCount, gumtree_dealer: optionalCount,
     dealer_sites: optionalCount, other_portals: optionalCount,
@@ -22,6 +23,9 @@ export const listingStatsSchema = z.object({
   wholesale_price_points: z.object({ total: count, auction_bid_observations: count }),
   valuations_run: z.object({ total: count, market_searches_total: count }),
 });
+
+/** When the figures were built: the retail pool build time when present, else the endpoint timestamp. */
+export const listingDataTime = (data: { retail_pool_built_at?: string | null; last_updated?: string }) => data.retail_pool_built_at ?? data.last_updated;
 
 export function useListingStats() {
   return useQuery({
