@@ -5,6 +5,7 @@
  */
 import { supabase } from '@/integrations/supabase/client';
 import { needsManheimEnd, withManheimEnd } from '../../../supabase/functions/_shared/deskFreshness';
+import { CATCH_WINDOW_MS, pageLiveCatches, type LiveCatch } from '@/components/trading-desk/finderMerge';
 
 const GATEWAY = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/operator-desk`;
 const PUBLIC_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
@@ -88,3 +89,18 @@ export function gatewayDeskData(getToken: () => Promise<string | null>): Gateway
 }
 
 export const isGateway = (d: DeskData | null | undefined): d is GatewayDeskData => !!d && d.gateway === true;
+
+/** Live finder catches from the last 7 days. Direct path relies on admin-only table access; errors return []. */
+export async function loadLiveCatches(gw: GatewayDeskData | null, now = Date.now()): Promise<LiveCatch[]> {
+  try {
+    if (gw) return await pageLiveCatches((page) => gw.call<{ rows: LiveCatch[] }>('caught_list', { page, source: 'all', status: 'live' }), now);
+    const { data, error } = await (supabase as any).from('finder_catches').select('*')
+      .eq('status', 'live').gte('found_at', new Date(now - CATCH_WINDOW_MS).toISOString())
+      .order('found_at', { ascending: false }).limit(1000);
+    if (error) throw error;
+    return (data ?? []) as LiveCatch[];
+  } catch (e) {
+    console.warn('Live catches unavailable:', e);
+    return [];
+  }
+}

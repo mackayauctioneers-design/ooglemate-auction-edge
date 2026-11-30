@@ -1,4 +1,4 @@
-import { directDeskData, isGateway, type DeskData } from './deskData';
+import { directDeskData, isGateway, loadLiveCatches, type DeskData } from './deskData';
 import { blankStaleAnchor, expiryReason, formatAuctionEnd } from '../../../supabase/functions/_shared/deskFreshness';
 import { WbmStrip } from '@/components/trading-desk/WbmStrip';
 import { CaughtTab } from '@/components/trading-desk/CaughtTab';
@@ -20,6 +20,7 @@ import { MarketTicker, DeskCharts, DeskValuation } from '@/components/trading-de
 import { counterTrend, decisionTier, latestScanTime, returnedFloorGap, sourceName, sydneyFoundTime } from '@/components/trading-desk/deskPresentation';
 import { CaroogleAIFindsDrawer } from '@/components/trading-desk/CaroogleAIFindsDrawer';
 import { HuntForThisDialog } from '@/components/trading-desk/HuntForThisDialog';
+import { isFinderRow, mergeCatches, type LiveCatch } from '@/components/trading-desk/finderMerge';
 import { DealerSoulDealsStrip } from '@/components/dealersoul/DealerSoulLive';
 
 import { toast } from 'sonner';
@@ -72,6 +73,7 @@ interface OperatorOpportunity {
   floor_gap?: number | null;
   floor_gap_pct?: number | null;
   last_scan_at?: string | null;
+  origin?: 'finder';
 }
 
 const laneColors: Record<string, string> = {
@@ -231,6 +233,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
 
   const [opportunities, setOpportunities] = useState<OperatorOpportunity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [catches, setCatches] = useState<LiveCatch[]>([]);
   const [scoring, setScoring] = useState(false);
   const [accounts, setAccounts] = useState<{ id: string; display_name: string }[]>([]);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
@@ -310,13 +313,17 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
         .map((o) => blankStaleAnchor(o, now)) as OperatorOpportunity[]);
       setAccounts(accts);
       setLastUpdated(new Date());
+      // Live finder catches: operator mode only; via the gateway only for the owner (caught_list is owner-only). Failures stay silent.
+      const owner = viaGateway ? Boolean((listed as { owner?: boolean }).owner) : true;
+      if (!isDealerMode && owner) void loadLiveCatches(gw).then(setCatches);
+      else setCatches([]);
     } catch (err) {
       console.error('Failed to load trading desk:', err);
       toast.error('Failed to load opportunities');
     } finally {
       setLoading(false);
     }
-  }, [filterAccount, deskData]);
+  }, [filterAccount, deskData, isDealerMode]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -558,8 +565,10 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
     return true;
   };
 
-  const filtered = opportunities.filter(o => matchesFilters(o));
-  const sourcePool = opportunities.filter(o => matchesFilters(o, { ignoreSource: true }));
+  // Operator rows first, then read-only live catches not already on the desk.
+  const deskRows: OperatorOpportunity[] = [...opportunities, ...(mergeCatches(opportunities, catches) as unknown as OperatorOpportunity[])];
+  const filtered = deskRows.filter(o => matchesFilters(o));
+  const sourcePool = deskRows.filter(o => matchesFilters(o, { ignoreSource: true }));
 
   const AUCTION_SOURCES = new Set(["pickles","grays","manheim","slattery","f3","auto_auctions","vma","bidsonline","caroogle_shadow"]);
   const sorted = [...filtered].sort((a, b) => {
@@ -589,7 +598,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
     return sortDir === 'asc' ? <ChevronUp className="h-3 w-3 inline ml-1" /> : <ChevronDown className="h-3 w-3 inline ml-1" />;
   };
 
-  const uniqueSources = [...new Set(opportunities.map(o => o.listing_source).filter(Boolean))] as string[];
+  const uniqueSources = [...new Set(deskRows.map(o => o.listing_source).filter(Boolean))] as string[];
   const sourceCounts = uniqueSources
     .map(source => ({
       source,
@@ -597,6 +606,27 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
     }))
     .filter(item => item.count > 0)
     .sort((a, b) => b.count - a.count || a.source.localeCompare(b.source));
+
+  // Charts: merged rows, same dealer/search scope as the KPIs, plus the list's status filter.
+  const inScope = (o: OperatorOpportunity) => {
+    if (filterAccount !== 'all') {
+      const isBest = o.best_account_id === filterAccount;
+      const isAlt = Array.isArray(o.alt_matches) && o.alt_matches.some((m: any) => m.account_id === filterAccount);
+      if (!isBest && !isAlt) return false;
+    }
+    if (filterDealerSearch) {
+      const q = filterDealerSearch.toLowerCase();
+      if (!o.best_account_name?.toLowerCase().includes(q) && !o.assigned_to_name?.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  };
+  const statusMatches = (o: OperatorOpportunity) => {
+    if (filterStatus === 'starred') return o.is_starred;
+    if (filterStatus === 'active') return ACTIONABLE_STATUSES.includes(o.status);
+    if (filterStatus !== 'all') return o.status === filterStatus;
+    return true;
+  };
+  const chartRows = deskRows.filter(o => inScope(o) && statusMatches(o));
 
   // Base set respects dealer search + account filter so KPI counts update
   const baseFiltered = opportunities.filter(o => {
@@ -827,7 +857,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
 
         <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-4">
-            <DeskCharts rows={baseFiltered} now={nowTick} />
+            <DeskCharts rows={chartRows} now={nowTick} />
 
 
         {/* Filters */}
@@ -981,6 +1011,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                   {sorted.map(opp => {
                     const alts = (opp.alt_matches || []) as any[];
                     const hasAlts = alts.length > 0;
+                    const readOnly = isFinderRow(opp);
 
                     return (
                       <Collapsible key={opp.id} asChild open={expandedRows.has(opp.id)} onOpenChange={() => toggleRow(opp.id)}>
@@ -991,7 +1022,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                               {!opp.anchor_sale_id && (opp as any).anchor_trend_only && (
                                 <span className="text-[9px] text-muted-foreground" title="Older sales: trend only">trend</span>
                               )}
-                              {opp.anchor_sale_id && (
+                              {opp.anchor_sale_id && !readOnly && (
                                 <CollapsibleTrigger asChild>
                                   <Button variant="ghost" size="sm" className="h-6 w-6 p-0">
                                     <Anchor className={`h-3.5 w-3.5 transition-colors ${expandedRows.has(opp.id) ? 'text-primary' : 'text-muted-foreground'}`} />
@@ -1001,19 +1032,19 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                             </TableCell>
                             {/* Star */}
                             <TableCell className="px-1">
-                              <Button
+                              {!readOnly && <Button
                                 variant="ghost"
                                 size="sm"
                                 className="h-6 w-6 p-0"
                                 onClick={() => toggleStar(opp.id, opp.is_starred, opp.listing_id)}
                               >
                                 <Star className={`h-3.5 w-3.5 transition-colors ${opp.is_starred ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground'}`} />
-                              </Button>
+                              </Button>}
                             </TableCell>
                             {/* Tier */}
                             <TableCell className="px-2">
                               {decisionTier(opp.tier) ? <Badge variant="outline" className={`rounded-sm px-1.5 py-0.5 text-[10px] ${decisionTier(opp.tier) === 'BUY' ? 'border-desk-positive/30 bg-desk-positive/10 text-desk-positive' : decisionTier(opp.tier) === 'WATCH' ? 'border-desk-caution/30 bg-desk-caution/10 text-desk-caution' : 'border-border bg-muted text-muted-foreground'}`}>{decisionTier(opp.tier)}</Badge> : null}
-                              <span className="mt-1 block text-[9px] text-muted-foreground">{opp.tier.replace(/_/g, ' ')}</span>
+                              {readOnly ? <Badge variant="outline" className="rounded-sm px-1.5 py-0.5 text-[10px] border-desk-information/30 bg-desk-information/10 text-desk-information">Caught</Badge> : <span className="mt-1 block text-[9px] text-muted-foreground">{opp.tier.replace(/_/g, ' ')}</span>}
                             </TableCell>
                             {/* Vehicle */}
                             <TableCell className="px-2">
@@ -1104,7 +1135,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                                   house={opp.auction_house}
                                   targetPrice={opp.auction_target_price}
                                 />
-                                {opp.auction_datetime && (
+                                {opp.auction_datetime && !readOnly && (
                                   opp.reminder_at ? (
                                     <button
                                       onClick={() => clearReminder(opp.id)}
@@ -1147,7 +1178,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                             {/* Actions — Assign Best + Override + Ignore + Link */}
                             <TableCell className="text-right px-2">
                               <div className="flex items-center justify-end gap-1">
-                                {!isDealerMode && allYards && (
+                                {!isDealerMode && allYards && !readOnly && (
                                   <Button
                                     variant="outline"
                                     size="sm"
@@ -1160,7 +1191,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                                     Push
                                   </Button>
                                 )}
-                                {opp.best_account_id && opp.status !== 'assigned' && (
+                                {opp.best_account_id && opp.status !== 'assigned' && !readOnly && (
                                   <Button
                                     variant="default"
                                     size="sm"
@@ -1171,13 +1202,13 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
                                     {isDealerMode ? 'Deal' : 'Assign'}
                                   </Button>
                                 )}
-                                {!isDealerMode && (
+                                {!isDealerMode && !readOnly && (
                                   <OverrideDealerPopover
                                     accounts={accounts}
                                     onSelect={(acctId) => updateStatus(opp.id, 'assigned', acctId)}
                                   />
                                 )}
-                                <Button variant="ghost" size="sm" className="text-xs h-7 px-2" onClick={() => updateStatus(opp.id, 'ignored')}>✕</Button>
+                                {!readOnly && <Button variant="ghost" size="sm" className="text-xs h-7 px-2" onClick={() => updateStatus(opp.id, 'ignored')}>✕</Button>}
                                 {(() => {
                                   let linkUrl = opp.source_url;
                                   // Pickles direct lot URLs 404 — build a search URL instead
