@@ -15,6 +15,13 @@
       "when": 1795573082409,
       "tag": "0001_finder_catches_source_coverage",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796070008415,
+      "tag": "0002_lock_down_cron_heartbeat",
+      "breakpoints": true
     }
   ]
 }
