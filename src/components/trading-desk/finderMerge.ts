@@ -150,3 +150,38 @@ export function catchInYard(o: { catch_account_id?: string | null }, yard: strin
 export function catchInTier(o: { catch_tier?: string | null }, tier: string): boolean {
   return tier === 'all' || (!!o.catch_tier && o.catch_tier === tier);
 }
+
+// ─── WBM strip (pure) ─────────────────────────────────────────────────────────
+export type WbmRow = { id: string; year: number | null; make: string | null; model: string | null; asking_price: number | null; price_difference: number | null; listing_url: string | null };
+
+// The website's "Great price" badge counts the same as the app's "Well below market".
+const WBM_BADGE = /below market|great price/i;
+export const isWbmBadge = (badge: string | null | undefined) => !!badge && WBM_BADGE.test(badge);
+
+/** Badge quoted in a memo23 alert line ("Carsales tags this 'Well below market price' ..."), or null. */
+export function catchBadge(alertLine: string | null | undefined): string | null {
+  const m = /tags this '([^']+)'/i.exec(alertLine ?? '');
+  return m ? m[1] : null;
+}
+
+/** memo23_wbm catches for the strip: kept when no badge is quoted, or the badge is WBM / Great price. */
+export function wbmCatchRows(catches: LiveCatch[]): WbmRow[] {
+  return [...catches]
+    .filter((c) => c.finder === 'memo23_wbm' && (c.status == null || c.status === 'live'))
+    .filter((c) => { const b = catchBadge(c.alert_line); return b == null || isWbmBadge(b); })
+    .sort((a, b) => Date.parse(b.found_at) - Date.parse(a.found_at))
+    .map((c) => ({ id: `catch:${c.catch_id}`, year: c.year, make: c.make, model: c.model, asking_price: c.ask, price_difference: c.gap_dollars, listing_url: c.url }));
+}
+
+/** Catches first, then retail_listings rows, dropping repeats by normalised URL; capped. */
+export function mergeWbmRows(first: WbmRow[], second: WbmRow[], limit = 12): WbmRow[] {
+  const seen = new Set<string>();
+  const out: WbmRow[] = [];
+  for (const r of [...first, ...second]) {
+    const key = normaliseAdUrl(r.listing_url) ?? r.id;
+    if (seen.has(key)) continue;
+    seen.add(key); out.push(r);
+    if (out.length >= limit) break;
+  }
+  return out;
+}

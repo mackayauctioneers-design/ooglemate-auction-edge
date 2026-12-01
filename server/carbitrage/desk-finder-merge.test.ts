@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { catchCall, catchInTier, catchInYard, catchToDeskRow, catchYardAccountId, mergeCatches, normaliseAdUrl, pageLiveCatches, type LiveCatch } from "../../src/components/trading-desk/finderMerge.ts";
+import { catchBadge, catchCall, catchInTier, catchInYard, catchToDeskRow, catchYardAccountId, isWbmBadge, mergeCatches, mergeWbmRows, normaliseAdUrl, pageLiveCatches, wbmCatchRows, type LiveCatch } from "../../src/components/trading-desk/finderMerge.ts";
 
 const now = Date.parse("2026-11-30T10:00:00Z");
 const day = 86_400_000;
@@ -98,5 +98,33 @@ describe("catch yard and tier filters", () => {
   it("mergeCatches passes the yard list through", () => {
     const rows = mergeCatches([], [k({ alerted_to: "Macka/Vassy" })], accts);
     assert.equal(rows[0].catch_account_id, "mt");
+  });
+});
+
+describe("WBM strip from memo23 catches", () => {
+  const w = (id: string, ageDays: number, extra: Partial<LiveCatch> = {}) => c(id, `https://www.carsales.com.au/cars/details/${id}/`, ageDays, { source: "memo23", finder: "memo23_wbm", closes_at: null, ...extra });
+  it("reads the quoted badge and treats Great price like Well below market", () => {
+    assert.equal(catchBadge("WBM: Carsales tags this 'Well below market price' (memo23 feed)"), "Well below market price");
+    assert.equal(catchBadge("no badge here"), null);
+    assert.equal(isWbmBadge("Great price"), true); assert.equal(isWbmBadge("Well below market price"), true);
+    assert.equal(isWbmBadge("Around market price"), false); assert.equal(isWbmBadge(null), false);
+  });
+  it("keeps live memo23_wbm catches with a WBM/Great price badge or no badge, newest first", () => {
+    const rows = wbmCatchRows([
+      w("a", 2, { alert_line: "WBM: Carsales tags this 'Well below market price'" }),
+      w("b", 1, { alert_line: "WBM: Carsales tags this 'Great price'" }),
+      w("c", 1, { alert_line: "WBM: Carsales tags this 'Around market price'" }),
+      w("d", 3, { alert_line: null }),
+      w("e", 1, { finder: "maca_feed" }),
+      w("f", 1, { status: "expired" }),
+    ]);
+    assert.deepEqual(rows.map((r) => r.id), ["catch:b", "catch:a", "catch:d"]);
+  });
+  it("merges catches before retail rows, drops repeat urls and caps", () => {
+    const a = wbmCatchRows([w("a", 1)]);
+    const retail = [{ id: "r1", year: 2020, make: "Toyota", model: "Hilux", asking_price: 1, price_difference: 1, listing_url: "https://WWW.carsales.com.au/cars/details/a?x=1" },
+      { id: "r2", year: 2020, make: "Ford", model: "Ranger", asking_price: 1, price_difference: 1, listing_url: null }];
+    assert.deepEqual(mergeWbmRows(a, retail).map((r) => r.id), ["catch:a", "r2"]);
+    assert.equal(mergeWbmRows(a, retail, 1).length, 1);
   });
 });
