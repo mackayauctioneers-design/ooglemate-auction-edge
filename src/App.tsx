@@ -136,6 +136,7 @@ import PortalLoginPage from "./portal/LoginPage";
 import PortalShell from "./portal/Shell";
 import PortalFindsPage from "./portal/FindsPage";
 import PortalDeskPage from "./portal/desk/DeskPage";
+import DealerLandingRedirect from "./portal/DealerLandingRedirect";
 import PortalFindDetailPage from "./portal/FindDetailPage";
 import PortalDnaPage from "./portal/DnaPage";
 import PortalAlertsPage from "./portal/AlertsPage";
@@ -177,6 +178,7 @@ const App = () => (
           <TooltipProvider>
             <Toaster />
             <Sonner />
+            <DealerLandingRedirect />
             <Routes>
               {/* === DEALER ROUTES === */}
               <Route path="/westside" element={<WestsidePage />} />
@@ -204,7 +206,7 @@ const App = () => (
               <Route path="/portal/buyer-prices" element={<BuyerPriceHistoryPage />} />
               <Route path="/portal/buyer-alerts" element={<BuyerMessagesPage />} />
               <Route path="/portal" element={<PortalShell />}>
-                <Route index element={<Navigate to="/portal/finds" replace />} />
+                <Route index element={<Navigate to="/portal/desk" replace />} />
                 <Route path="finds" element={<PortalFindsPage />} />
                 <Route path="finds/:id" element={<PortalFindDetailPage />} />
                 <Route path="dna" element={<PortalDnaPage />} />

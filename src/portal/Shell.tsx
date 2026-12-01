@@ -10,12 +10,14 @@ import { RoleRefusal, Wordmark } from "./wholesale/WholesaleSignIn";
 
 /** The franchise dealer's own screens. A franchise dealer has no Finds, DNA or yard data, so nothing else is offered. */
 const WHOLESALE_LINKS = [
+  { to: "/portal/desk", label: "Desk" },
   { to: "/portal/wholesale/start", label: "New car" },
   { to: "/portal/wholesale/updates", label: "Updates" },
   { to: "/listings", label: "Live market" },
 ];
 
 const LINKS = [
+  { to: "/portal/desk", label: "Desk" },
   { to: "/portal/finds", label: "Finds" },
   { to: "/portal/wholesale", label: "Wholesale" },
   { to: "/portal/dna", label: "DNA" },

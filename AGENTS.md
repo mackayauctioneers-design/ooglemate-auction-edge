@@ -1,5 +1,7 @@
 # Architecture rules
 
+- Default dealer sign-in landing is intercepted at the router boundary only when no explicit next destination was requested, preserving the wholesale sign-in and buyer flows.
+
 - VPS winner-cell write-back uses the existing token-authenticated sales-ingest conduit and canonical dealer_fingerprints; encode account + level + cell_key as a namespaced fingerprint_id (km_band is already represented in exact cell keys), resolve the profile server-side, reject private/raw fields, and preserve site approval/settings so importing cannot create alerts or a parallel buying engine.
 
 - Public market statistics are fetched directly from the VPS public aggregate endpoint by one small query hook; keep this page independent of authentication and backend functions to preserve the public read-only boundary.

@@ -28,6 +28,13 @@
 - [x] Add read-only queue and DNA panels at /portal/desk; tested preview examples, filters, privacy rules and signed-in staff display with controlled responses.
 - [ ] Confirm live response field mapping with a redacted /queue and /dna response (waiting on API contract).
 
+## Dealer Desk draft
+- [x] Add protected dealer Desk, counters and 60-second activity polling.
+- [x] Set dealer landing and first navigation item without editing sign-in or wholesale screens.
+- [x] Test preview/live example safeguards; verify role access, polling, Sydney time and mobile order with controlled API responses.
+- [ ] Verify real dealer data end-to-end: blocked by no dealer session available for the VPS-backed portal; unauthenticated summary returns 401.
+- [x] Reconcile draft after update: retain the app's newer standalone Desk and all its panels, restore draft source and tests, and preserve draft landing/navigation changes.
+
 ## Public Live market page
 - [x] Add /listings, live statistics hook and main navigation link; verify live data, mobile layout and failure state.
 
