@@ -20,7 +20,7 @@ import { MarketTicker, DeskCharts, DeskValuation } from '@/components/trading-de
 import { counterTrend, decisionTier, latestScanTime, returnedFloorGap, sourceName, sydneyFoundTime } from '@/components/trading-desk/deskPresentation';
 import { CaroogleAIFindsDrawer } from '@/components/trading-desk/CaroogleAIFindsDrawer';
 import { HuntForThisDialog } from '@/components/trading-desk/HuntForThisDialog';
-import { isFinderRow, mergeCatches, type CatchCall, type LiveCatch } from '@/components/trading-desk/finderMerge';
+import { catchInTier, catchInYard, isFinderRow, mergeCatches, type CatchCall, type LiveCatch } from '@/components/trading-desk/finderMerge';
 import { DealerSoulDealsStrip } from '@/components/dealersoul/DealerSoulLive';
 
 import { toast } from 'sonner';
@@ -79,6 +79,7 @@ interface OperatorOpportunity {
   catch_seller_type?: string | null; catch_alert_line?: string | null; catch_alerted_to?: string | null;
   catch_alerted_at?: string | null; catch_finder?: string | null; catch_received_at?: string | null;
   catch_is_auction?: boolean; catch_call?: CatchCall;
+  catch_account_id?: string | null; catch_tier?: string | null;
 }
 
 const sydClock = (iso: string | null | undefined) => {
@@ -558,12 +559,18 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
     if (filterStatus === 'starred' && !o.is_starred) return false;
     if (filterStatus === 'active' && !ACTIONABLE_STATUSES.includes(o.status)) return false;
     if (filterStatus !== 'all' && filterStatus !== 'active' && filterStatus !== 'starred' && o.status !== filterStatus) return false;
-    if (filterAccount !== 'all') {
-      const isBest = o.best_account_id === filterAccount;
-      const isAlt = Array.isArray(o.alt_matches) && o.alt_matches.some((m: any) => m.account_id === filterAccount);
-      if (!isBest && !isAlt) return false;
+    // Live catches: matched on their yard tag (untagged ones only in the owner view) and their worked-out tier.
+    if (isFinderRow(o)) {
+      if (!catchInYard(o, filterAccount, allYards)) return false;
+      if (!catchInTier(o, filterTier)) return false;
+    } else {
+      if (filterAccount !== 'all') {
+        const isBest = o.best_account_id === filterAccount;
+        const isAlt = Array.isArray(o.alt_matches) && o.alt_matches.some((m: any) => m.account_id === filterAccount);
+        if (!isBest && !isAlt) return false;
+      }
+      if (filterTier !== 'all' && o.tier !== filterTier) return false;
     }
-    if (filterTier !== 'all' && o.tier !== filterTier) return false;
     if (!options?.ignoreSource && filterSource !== 'all' && o.listing_source !== filterSource) return false;
     if (filterDealerSearch) {
       const q = filterDealerSearch.toLowerCase();
@@ -583,7 +590,8 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
   };
 
   // Operator rows first, then read-only live catches not already on the desk.
-  const deskRows: OperatorOpportunity[] = [...opportunities, ...(mergeCatches(opportunities, catches) as unknown as OperatorOpportunity[])];
+  // Catches are owner-only (loaded only for the owner); the allYards guard keeps them off any yard-scoped view regardless.
+  const deskRows: OperatorOpportunity[] = [...opportunities, ...(allYards ? (mergeCatches(opportunities, catches, accounts) as unknown as OperatorOpportunity[]) : [])];
   const filtered = deskRows.filter(o => matchesFilters(o));
   const sourcePool = deskRows.filter(o => matchesFilters(o, { ignoreSource: true }));
 
@@ -626,7 +634,9 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
 
   // Charts: merged rows, same dealer/search scope as the KPIs, plus the list's status filter.
   const inScope = (o: OperatorOpportunity) => {
-    if (filterAccount !== 'all') {
+    if (isFinderRow(o)) {
+      if (!catchInYard(o, filterAccount, allYards)) return false;
+    } else if (filterAccount !== 'all') {
       const isBest = o.best_account_id === filterAccount;
       const isAlt = Array.isArray(o.alt_matches) && o.alt_matches.some((m: any) => m.account_id === filterAccount);
       if (!isBest && !isAlt) return false;

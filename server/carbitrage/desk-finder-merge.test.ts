@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { catchCall, catchToDeskRow, mergeCatches, normaliseAdUrl, pageLiveCatches, type LiveCatch } from "../../src/components/trading-desk/finderMerge.ts";
+import { catchCall, catchInTier, catchInYard, catchToDeskRow, catchYardAccountId, mergeCatches, normaliseAdUrl, pageLiveCatches, type LiveCatch } from "../../src/components/trading-desk/finderMerge.ts";
 
 const now = Date.parse("2026-11-30T10:00:00Z");
 const day = 86_400_000;
@@ -59,5 +59,44 @@ describe("catchCall", () => {
     const r = catchToDeskRow(k({ floor: 25000, state: "VIC", alerted_to: "mackay" }));
     assert.equal(r.catch_floor, 25000); assert.equal(r.catch_comp_count, 10); assert.equal(r.catch_state, "VIC"); assert.equal(r.catch_alerted_to, "mackay");
     assert.equal(r.tier, "CAUGHT"); assert.equal(r.best_expected_margin, null);
+  });
+});
+
+describe("catch yard and tier filters", () => {
+  const accts = [{ id: "mt", display_name: "Mackay Traders" }, { id: "ajh", display_name: "AJH Auto Traders" }, { id: "shed", display_name: "The Wholesale Shed" }];
+  const k = (extra: Partial<LiveCatch>) => c("y", "https://x.com/y", 1, { comp_count: 10, engine_confidence: "high", check_this: false, floor_basis: "exact_year", ...extra });
+  it("maps yard tags to the yard account", () => {
+    assert.equal(catchYardAccountId({ alerted_to: "Macka/Vassy" }, accts), "mt");
+    assert.equal(catchYardAccountId({ alerted_to: "Macka (Carby)" }, accts), "mt");
+    assert.equal(catchYardAccountId({ alerted_to: "The Wholesale Shed" }, accts), "shed");
+    assert.equal(catchYardAccountId({ alerted_to: null }, accts), null);
+    assert.equal(catchYardAccountId({ alerted_to: "someone else" }, accts), null);
+    assert.equal(catchYardAccountId({ alerted_to: "Macka/Vassy" }, []), null);
+  });
+  it("tagged catches show only under their own yard; untagged only in owner view", () => {
+    const tagged = catchToDeskRow(k({ alerted_to: "Macka/Vassy" }), accts);
+    const untagged = catchToDeskRow(k({ alerted_to: null }), accts);
+    assert.equal(tagged.catch_account_id, "mt"); assert.equal(tagged.best_account_id, null);
+    assert.equal(catchInYard(tagged, "all", false), true);
+    assert.equal(catchInYard(tagged, "mt", false), true);
+    assert.equal(catchInYard(tagged, "ajh", true), false);
+    assert.equal(catchInYard(untagged, "ajh", true), true);
+    assert.equal(catchInYard(untagged, "ajh", false), false);
+  });
+  it("works out a tier from the call, else keeps it out of specific tiers", () => {
+    const buy = catchToDeskRow(k({ source: "carsales", seller_type: "dealer", ask: 20888, floor: 25000 }));
+    const watch = catchToDeskRow(k({ source: "carsales", seller_type: "dealer", ask: 20888, floor: 25000, check_this: true }));
+    const aw = catchToDeskRow(k({ source: "slattery", ask: 19200, floor: 28990 }));
+    const pass = catchToDeskRow(k({ source: "pickles", ask: 23651, floor: 24950 }));
+    const noFloor = catchToDeskRow(k({ source: "memo23", floor: null, floor_basis: "no_floor", ask: 20000 }));
+    assert.equal(buy.catch_tier, "BUY"); assert.equal(watch.catch_tier, "WATCH"); assert.equal(aw.catch_tier, "AUCTION_WATCH");
+    assert.equal(pass.catch_tier, null); assert.equal(noFloor.catch_tier, null);
+    assert.equal(buy.tier, "CAUGHT");
+    assert.equal(catchInTier(buy, "BUY"), true); assert.equal(catchInTier(buy, "HIGH"), false);
+    assert.equal(catchInTier(pass, "all"), true); assert.equal(catchInTier(pass, "WATCH"), false);
+  });
+  it("mergeCatches passes the yard list through", () => {
+    const rows = mergeCatches([], [k({ alerted_to: "Macka/Vassy" })], accts);
+    assert.equal(rows[0].catch_account_id, "mt");
   });
 });

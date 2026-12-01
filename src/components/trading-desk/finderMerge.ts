@@ -1,5 +1,6 @@
 // Live finder catches merged into the Trading Desk as read-only rows (pure; node-tested).
 // No scoring here: tier is a neutral label and every margin/anchor/dealer field stays null.
+// catch_account_id (yard tag) and catch_tier (from the call rule) only drive the desk's yard and tier filters.
 
 export const CATCH_PAGE = 50;
 export const CATCH_MAX_PAGES = 20;
@@ -42,6 +43,31 @@ export function catchCall(c: LiveCatch): CatchCall {
   return { decision: 'WATCH', flag: null, reason: thin ? 'Thin comps' : low ? 'Low confidence' : 'Flagged check this' };
 }
 
+/** Yard accounts the desk knows about (same shape as the desk's account list). */
+export type YardAccount = { id: string; display_name: string };
+
+// Yard tags seen in alerted_to ("Macka/Vassy", "Macka (Carby)") that don't spell the yard's display name.
+const YARD_TAG_ALIASES: Record<string, string> = { macka: 'mackay traders', vassy: 'mackay traders' };
+
+/** The yard a catch is tagged to (from alerted_to), or null when untagged or the tag matches no known yard. */
+export function catchYardAccountId(c: Pick<LiveCatch, 'alerted_to'>, accounts: YardAccount[]): string | null {
+  const tag = (c.alerted_to ?? '').trim().toLowerCase();
+  if (!tag) return null;
+  const byName = (name: string) => accounts.find((a) => (a.display_name ?? '').trim().toLowerCase() === name)?.id ?? null;
+  for (const [alias, name] of Object.entries(YARD_TAG_ALIASES)) {
+    if (tag.includes(alias)) { const id = byName(name); if (id) return id; }
+  }
+  return accounts.find((a) => { const n = (a.display_name ?? '').trim().toLowerCase(); return n.length > 0 && tag.includes(n); })?.id ?? null;
+}
+
+/** Desk tier a catch can be filed under, from the owner-approved call. Null when no tier can be worked out. */
+export function catchDeskTier(c: LiveCatch): 'BUY' | 'WATCH' | 'AUCTION_WATCH' | null {
+  const d = catchCall(c).decision;
+  if (d === 'BUY') return 'BUY';
+  if (d === 'WATCH') return isAuctionCatch(c) ? 'AUCTION_WATCH' : 'WATCH';
+  return null;
+}
+
 /** trim → lowercase host → drop query/hash → strip trailing slash. Null when not a usable URL. */
 export function normaliseAdUrl(url: string | null | undefined): string | null {
   const raw = (url ?? '').trim();
@@ -71,7 +97,7 @@ export async function pageLiveCatches(
   return out;
 }
 
-export function catchToDeskRow(c: LiveCatch) {
+export function catchToDeskRow(c: LiveCatch, accounts: YardAccount[] = []) {
   return {
     id: `catch:${c.catch_id}`, origin: 'finder' as const, listing_id: null,
     listing_source: c.source, source_url: c.url,
@@ -91,20 +117,36 @@ export function catchToDeskRow(c: LiveCatch) {
     catch_seller_type: c.seller_type ?? null, catch_alert_line: c.alert_line ?? null, catch_alerted_to: c.alerted_to ?? null,
     catch_alerted_at: c.alerted_at ?? null, catch_finder: c.finder ?? null, catch_received_at: c.received_at ?? null,
     catch_is_auction: isAuctionCatch(c), catch_call: catchCall(c),
+    catch_account_id: catchYardAccountId(c, accounts), catch_tier: catchDeskTier(c),
   };
 }
 
 /** Drops catches already on the desk (same normalised URL) and repeat catches; newest kept. */
-export function mergeCatches<T extends { source_url: string | null }>(desk: T[], catches: LiveCatch[]) {
+export function mergeCatches<T extends { source_url: string | null }>(desk: T[], catches: LiveCatch[], accounts: YardAccount[] = []) {
   const seen = new Set(desk.map((o) => normaliseAdUrl(o.source_url)).filter(Boolean) as string[]);
   const sorted = [...catches].sort((a, b) => Date.parse(b.found_at) - Date.parse(a.found_at));
   const rows: ReturnType<typeof catchToDeskRow>[] = [];
   for (const c of sorted) {
     const key = normaliseAdUrl(c.url);
     if (key) { if (seen.has(key)) continue; seen.add(key); }
-    rows.push(catchToDeskRow(c));
+    rows.push(catchToDeskRow(c, accounts));
   }
   return rows;
 }
 
 export const isFinderRow = (o: { origin?: string } | null | undefined) => o?.origin === 'finder';
+
+/**
+ * Yard filter for a merged catch row. Tagged catches show only under their own yard.
+ * Untagged catches show under every yard, but only in the owner view (showUntagged).
+ */
+export function catchInYard(o: { catch_account_id?: string | null }, yard: string, showUntagged: boolean): boolean {
+  if (yard === 'all') return true;
+  if (o.catch_account_id) return o.catch_account_id === yard;
+  return showUntagged;
+}
+
+/** Tier filter for a merged catch row: only catches whose tier could be worked out appear under a specific tier. */
+export function catchInTier(o: { catch_tier?: string | null }, tier: string): boolean {
+  return tier === 'all' || (!!o.catch_tier && o.catch_tier === tier);
+}

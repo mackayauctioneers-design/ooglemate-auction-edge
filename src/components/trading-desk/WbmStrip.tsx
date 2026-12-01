@@ -12,7 +12,8 @@ async function loadDirect(): Promise<Wbm[]> {
   const since = new Date(Date.now() - 48 * 3600_000).toISOString();
   const { data } = await supabase.from('retail_listings')
     .select('id, year, make, model, asking_price, price_difference, listing_url')
-    .eq('source', 'carsales').ilike('price_badge', '%below market%').is('delisted_at', null).gte('last_seen_at', since)
+    // The website's "Great price" badge counts the same as the app's "Well below market".
+    .eq('source', 'carsales').or('price_badge.ilike.%below market%,price_badge.ilike.%great price%').is('delisted_at', null).gte('last_seen_at', since)
     .order('price_difference', { ascending: false, nullsFirst: false }).limit(12);
   return (data ?? []) as Wbm[];
 }
