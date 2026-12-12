@@ -104,3 +104,14 @@ export async function loadLiveCatches(gw: GatewayDeskData | null, now = Date.now
     return [];
   }
 }
+
+/** A yard login's own tagged live catches (last 7 days), scoped by the server. Errors return []. */
+export async function loadYardCatches(gw: GatewayDeskData): Promise<LiveCatch[]> {
+  try {
+    const r = await gw.call<{ rows: LiveCatch[] }>('yard_catches');
+    return r.rows ?? [];
+  } catch (e) {
+    console.warn('Yard catches unavailable:', e);
+    return [];
+  }
+}

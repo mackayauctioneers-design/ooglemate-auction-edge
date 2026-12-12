@@ -4,6 +4,7 @@
 // or the owner_access record (all yards). Cross-yard actions are owner_access-only.
 
 import { blankStaleAnchor, expiryReason, needsManheimEnd, withManheimEnd, type CoverageSale, type SaleListing } from "../_shared/deskFreshness.ts";
+import { catchYardAccountId } from "../_shared/catchYard.ts";
 
 export const ACTIONABLE_STATUSES = ["new", "assigned", "reviewed"] as const;
 const STATUSES = new Set(["new", "assigned", "reviewed", "purchased", "passed", "expired", "lost", "watching"]);
@@ -240,6 +241,29 @@ export async function handleDesk(token: string, body: unknown, deps: Deps): Prom
       if (status && !["live", "expired", "sold", "bought"].includes(status)) throw new DeskError(400, "invalid status");
       if (!deps.store.listCatches) return { rows: [], total: 0, page, page_size: 50 };
       return { ...(await deps.store.listCatches({ offset: page * 50, limit: 50, source: str(b.source), status })), page, page_size: 50 };
+    }
+    // A yard's own live catches from the last 7 days, matched on the catch's yard tag (alerted_to) against all yards.
+    // Untagged catches, or tags matching no yard, are never returned here (owner-only via caught_list).
+    case "yard_catches": {
+      if (!deps.store.listCatches) return { rows: [] };
+      const since = now.getTime() - 7 * 86400000;
+      const allYards = await deps.store.accounts(null);
+      const mine = scope.accountIds === null ? null : new Set(scope.accountIds);
+      const rows: Record<string, unknown>[] = [];
+      for (let page = 0; page < 20; page++) {
+        const batch = (await deps.store.listCatches({ offset: page * 50, limit: 50, source: null, status: "live" })).rows as Record<string, unknown>[];
+        for (const r of batch) {
+          const found = Date.parse(String(r?.found_at ?? ""));
+          if (!Number.isFinite(found) || found < since) continue;
+          const yard = catchYardAccountId(r as { alerted_to?: string | null }, allYards);
+          if (!yard || (mine !== null && !mine.has(yard))) continue;
+          rows.push({ ...r, yard_account_id: yard });
+        }
+        if (batch.length < 50) break;
+        const last = Date.parse(String(batch[batch.length - 1]?.found_at ?? ""));
+        if (!Number.isFinite(last) || last < since) break;
+      }
+      return { rows };
     }
     case "coverage_list": { ownerOnly(scope); return { rows: deps.store.listCoverage ? await deps.store.listCoverage() : [] }; }
     case "wbm_list": { ownerOnly(scope); return { listings: deps.store.listWbm ? await deps.store.listWbm() : [] }; }

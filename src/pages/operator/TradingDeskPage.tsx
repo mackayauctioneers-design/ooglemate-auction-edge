@@ -1,4 +1,4 @@
-import { directDeskData, isGateway, loadLiveCatches, type DeskData } from './deskData';
+import { directDeskData, isGateway, loadLiveCatches, loadYardCatches, type DeskData } from './deskData';
 import { blankStaleAnchor, expiryReason, formatAuctionEnd } from '../../../supabase/functions/_shared/deskFreshness';
 import { WbmStrip } from '@/components/trading-desk/WbmStrip';
 import { CaughtTab } from '@/components/trading-desk/CaughtTab';
@@ -323,9 +323,11 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
         .filter((o) => o.is_starred === true || !expiryReason(o, undefined, now))
         .map((o) => blankStaleAnchor(o, now)) as OperatorOpportunity[]);
       setAccounts(accts);
-      // Live finder catches: operator mode only; via the gateway only for the owner (caught_list is owner-only). Failures stay silent.
+      // Live finder catches (operator mode only). The owner gets every live catch; a yard login gets only its own
+      // yard's tagged catches, scoped by the server (yard_catches). Failures stay silent.
       const owner = viaGateway ? Boolean((listed as { owner?: boolean }).owner) : true;
       if (!isDealerMode && owner) void loadLiveCatches(gw).then(setCatches);
+      else if (!isDealerMode && gw) void loadYardCatches(gw).then(setCatches);
       else setCatches([]);
     } catch (err) {
       console.error('Failed to load trading desk:', err);
@@ -590,8 +592,11 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
   };
 
   // Operator rows first, then read-only live catches not already on the desk.
-  // Catches are owner-only (loaded only for the owner); the allYards guard keeps them off any yard-scoped view regardless.
-  const deskRows: OperatorOpportunity[] = [...opportunities, ...(allYards ? (mergeCatches(opportunities, catches, accounts) as unknown as OperatorOpportunity[]) : [])];
+  // Owner: every live catch (untagged too). Yard login: only catches tagged to one of its own yards (a second check on top of the server's scoping).
+  const ownYards = new Set(accounts.map((a) => a.id));
+  const catchRows = (mergeCatches(opportunities, catches, accounts) as unknown as OperatorOpportunity[])
+    .filter((r) => allYards || (!!r.catch_account_id && ownYards.has(r.catch_account_id)));
+  const deskRows: OperatorOpportunity[] = [...opportunities, ...catchRows];
   const filtered = deskRows.filter(o => matchesFilters(o));
   const sourcePool = deskRows.filter(o => matchesFilters(o, { ignoreSource: true }));
 

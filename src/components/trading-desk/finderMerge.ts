@@ -16,6 +16,8 @@ export type LiveCatch = {
   floor?: number | null; floor_basis?: string | null; engine_confidence?: 'high' | 'medium' | 'low' | string | null;
   comp_count?: number | null; check_this?: boolean | null; alert_line?: string | null;
   alerted_to?: string | null; alerted_at?: string | null; corrected?: unknown;
+  /** Set by the operator-desk yard_catches action (server-side yard match); wins over the local match. */
+  yard_account_id?: string | null;
 };
 
 export const AUCTION_SOURCES = ['pickles', 'grays', 'slattery', 'manheim', 'auto_auctions', 'f3', 'vma'];
@@ -46,6 +48,7 @@ export function catchCall(c: LiveCatch): CatchCall {
 /** Yard accounts the desk knows about (same shape as the desk's account list). */
 export type YardAccount = { id: string; display_name: string };
 
+// Same rule as supabase/functions/_shared/catchYard.ts (the server copy used for yard logins); keep them identical.
 // Yard tags seen in alerted_to ("Macka/Vassy", "Macka (Carby)") that don't spell the yard's display name.
 const YARD_TAG_ALIASES: Record<string, string> = { macka: 'mackay traders', vassy: 'mackay traders' };
 
@@ -117,7 +120,7 @@ export function catchToDeskRow(c: LiveCatch, accounts: YardAccount[] = []) {
     catch_seller_type: c.seller_type ?? null, catch_alert_line: c.alert_line ?? null, catch_alerted_to: c.alerted_to ?? null,
     catch_alerted_at: c.alerted_at ?? null, catch_finder: c.finder ?? null, catch_received_at: c.received_at ?? null,
     catch_is_auction: isAuctionCatch(c), catch_call: catchCall(c),
-    catch_account_id: catchYardAccountId(c, accounts), catch_tier: catchDeskTier(c),
+    catch_account_id: c.yard_account_id ?? catchYardAccountId(c, accounts), catch_tier: catchDeskTier(c),
   };
 }
 
