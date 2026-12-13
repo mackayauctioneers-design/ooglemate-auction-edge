@@ -323,11 +323,12 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
         .filter((o) => o.is_starred === true || !expiryReason(o, undefined, now))
         .map((o) => blankStaleAnchor(o, now)) as OperatorOpportunity[]);
       setAccounts(accts);
-      // Live finder catches (operator mode only). The owner gets every live catch; a yard login gets only its own
-      // yard's tagged catches, scoped by the server (yard_catches). Failures stay silent.
+      // Live finder catches: the owner gets every live catch; a gateway yard login is scoped by yard_catches.
+      // Dealer logins read directly, with the database policy limiting catches to their own yard. Failures stay silent.
       const owner = viaGateway ? Boolean((listed as { owner?: boolean }).owner) : true;
       if (!isDealerMode && owner) void loadLiveCatches(gw).then(setCatches);
       else if (!isDealerMode && gw) void loadYardCatches(gw).then(setCatches);
+      else if (isDealerMode && !gw && lockedAccountId) void loadLiveCatches(null).then(setCatches);
       else setCatches([]);
     } catch (err) {
       console.error('Failed to load trading desk:', err);
@@ -563,7 +564,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
     if (filterStatus !== 'all' && filterStatus !== 'active' && filterStatus !== 'starred' && o.status !== filterStatus) return false;
     // Live catches: matched on their yard tag (untagged ones only in the owner view) and their worked-out tier.
     if (isFinderRow(o)) {
-      if (!catchInYard(o, filterAccount, allYards)) return false;
+      if (!catchInYard(o, filterAccount, allYards && !isDealerMode)) return false;
       if (!catchInTier(o, filterTier)) return false;
     } else {
       if (filterAccount !== 'all') {
@@ -595,7 +596,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
   // Owner: every live catch (untagged too). Yard login: only catches tagged to one of its own yards (a second check on top of the server's scoping).
   const ownYards = new Set(accounts.map((a) => a.id));
   const catchRows = (mergeCatches(opportunities, catches, accounts) as unknown as OperatorOpportunity[])
-    .filter((r) => allYards || (!!r.catch_account_id && ownYards.has(r.catch_account_id)));
+    .filter((r) => isDealerMode ? (!!lockedAccountId && r.catch_account_id === lockedAccountId) : (allYards || (!!r.catch_account_id && ownYards.has(r.catch_account_id))));
   const deskRows: OperatorOpportunity[] = [...opportunities, ...catchRows];
   const filtered = deskRows.filter(o => matchesFilters(o));
   const sourcePool = deskRows.filter(o => matchesFilters(o, { ignoreSource: true }));
@@ -640,7 +641,7 @@ export default function TradingDeskPage({ mode = 'operator', lockedAccountId = n
   // Charts: merged rows, same dealer/search scope as the KPIs, plus the list's status filter.
   const inScope = (o: OperatorOpportunity) => {
     if (isFinderRow(o)) {
-      if (!catchInYard(o, filterAccount, allYards)) return false;
+      if (!catchInYard(o, filterAccount, allYards && !isDealerMode)) return false;
     } else if (filterAccount !== 'all') {
       const isBest = o.best_account_id === filterAccount;
       const isAlt = Array.isArray(o.alt_matches) && o.alt_matches.some((m: any) => m.account_id === filterAccount);

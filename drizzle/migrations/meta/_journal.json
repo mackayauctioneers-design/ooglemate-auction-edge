@@ -22,6 +22,13 @@
       "when": 1796070008415,
       "tag": "0002_lock_down_cron_heartbeat",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797192633252,
+      "tag": "0003_carbitrage_dealer_identity_lockdown",
+      "breakpoints": true
     }
   ]
 }

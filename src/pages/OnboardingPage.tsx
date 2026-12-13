@@ -44,9 +44,8 @@ export default function OnboardingPage() {
           .single();
 
         if (profile) {
-          await supabase.from('dealer_profile_user_links').insert({
-            user_id: user.id,
-            dealer_profile_id: profile.id,
+          const { error } = await supabase.rpc('link_own_dealer_profile', {
+            _dealer_profile_id: profile.id,
           });
         }
       }

@@ -41,6 +41,7 @@ export function DealerLinkPrompt({ onLinked }: DealerLinkPromptProps) {
       const { data: allProfiles, error: profileError } = await supabase
         .from('dealer_profiles')
         .select('id, dealer_name, region_id')
+        .eq('user_id', user.id)
         .order('dealer_name');
 
       if (profileError) throw profileError;
@@ -70,11 +71,8 @@ export function DealerLinkPrompt({ onLinked }: DealerLinkPromptProps) {
     setIsLinking(true);
     try {
       const { error } = await supabase
-        .from('dealer_profile_user_links')
-        .insert({
-          dealer_profile_id: selectedProfileId,
-          user_id: user.id,
-          linked_by: 'self-service',
+        .rpc('link_own_dealer_profile', {
+          _dealer_profile_id: selectedProfileId,
         });
 
       if (error) {
